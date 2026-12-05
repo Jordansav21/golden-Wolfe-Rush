@@ -1,0 +1,156 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Golden Wolfe Rush 3D</title>
+<style>
+:root{--maroon:#651b32;--gold:#f2bd36;--cream:#fff3d2}
+*{box-sizing:border-box}body{margin:0;background:radial-gradient(ellipse at top,#492438,#170d14 72%);color:var(--cream);font-family:system-ui,Segoe UI,sans-serif;min-height:100vh;display:grid;place-items:center;padding:16px}
+.wrap{width:min(100%,1050px)}header{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:10px}
+h1{font-size:clamp(22px,4vw,35px);margin:0;color:var(--gold);letter-spacing:1px}.sub{font-size:12px;letter-spacing:2px;color:#e6c6ce}
+.hud{display:flex;gap:8px;flex-wrap:wrap}.pill{background:#3b202d;border:2px solid #8a465d;border-radius:9px;padding:7px 11px;font-weight:800}.pill b{color:var(--gold)}
+.stage{position:relative;border:4px solid var(--gold);border-radius:13px;overflow:hidden;background:#88b9b0;box-shadow:0 14px 45px #000a}canvas{display:block;width:100%;height:auto;touch-action:none}
+.overlay{position:absolute;inset:0;display:grid;place-items:center;background:#180d15bb;text-align:center;padding:18px}.panel{max-width:540px;background:#4b1b30;border:3px solid var(--gold);border-radius:14px;padding:22px;box-shadow:0 8px 0 #26101b}.panel h2{margin:0 0 8px;color:var(--gold);font-size:clamp(25px,5vw,40px)}.panel p{line-height:1.45;margin:8px 0 16px}.btn{border:0;border-radius:9px;background:var(--gold);color:#321522;font-weight:900;font-size:16px;padding:11px 18px;cursor:pointer}.small{font-size:12px;color:#f3dce3}
+.controls{display:flex;justify-content:space-between;gap:12px;align-items:center;margin-top:10px;flex-wrap:wrap}.keys{font-size:13px;color:#e6c6ce}.mobile{display:flex;gap:7px}.mobile button{min-width:48px;padding:10px 8px;background:#6b2b43;color:white;border:1px solid #d59a37;border-radius:8px;font-weight:800;touch-action:manipulation}
+@media(min-width:760px){.mobile{display:none}}
+</style>
+</head>
+<body><main class="wrap">
+<header><div><h1>🐺 GOLDEN WOLFE RUSH 3D</h1><div class="sub">ALVERNIA-INSPIRED CAMPUS RUNNER</div></div><div class="hud"><div class="pill">SCORE <b id="score">0</b></div><div class="pill">TOKENS <b id="tokens">0</b></div><div class="pill">BEST <b id="best">0</b></div></div></header>
+<div class="stage"><canvas id="game" width="960" height="540" aria-label="Golden Wolfe Rush 3D endless runner"></canvas><div class="overlay" id="overlay"><div class="panel"><h2 id="headline">READY, WOLFE?</h2><p id="message">Run across elevated campus train tracks with the Golden Wolfe! Dodge barriers, leap over cones, collect gold tokens, and grab speed boosts in maroon and gold Alvernia style.</p><p class="small">← → move lanes · ↑ or SPACE jump · ↓ slide · X boost</p><button class="btn" id="start">START RUN</button></div></div></div>
+<div class="controls"><div class="keys">Keyboard: ← → move · ↑ / SPACE jump · ↓ slide · X boost</div><div class="mobile"><button data-action="left">◀</button><button data-action="jump">JUMP</button><button data-action="slide">SLIDE</button><button data-action="right">▶</button><button data-action="boost">BOOST</button></div></div>
+</main>
+<script>
+(()=>{
+const canvas=document.getElementById('game'),ctx=canvas.getContext('2d'),$=id=>document.getElementById(id);
+const W=960,H=540, horizon=145, bottom=550;
+let running=false,score=0,tokens=0,best=+(localStorage.getItem('gwrBest3D')||0),lane=1,playerY=0,jumpV=0,sliding=0,boost=0,boostCharge=0,speed=6,spawn=0,items=[],last=0,elapsed=0;
+$('best').textContent=best;
+const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
+function poly(points,fill,stroke){ctx.beginPath();ctx.moveTo(points[0][0],points[0][1]);for(let i=1;i<points.length;i++)ctx.lineTo(points[i][0],points[i][1]);ctx.closePath();ctx.fillStyle=fill;ctx.fill();if(stroke){ctx.strokeStyle=stroke;ctx.lineWidth=2;ctx.stroke()}}
+function line(x1,y1,x2,y2,color,width=2){ctx.strokeStyle=color;ctx.lineWidth=width;ctx.beginPath();ctx.moveTo(x1,y1);ctx.lineTo(x2,y2);ctx.stroke()}
+function project(l,z){ // z: 0 horizon, 1 player
+ const p=clamp(z,0,1), y=horizon+p*(bottom-horizon), half=70+p*300;
+ const centers=[W/2-half*.64,W/2,W/2+half*.64];
+ return {x:centers[l],y,scale:.16+p*1.1,half};
+}
+function background(){
+ // Subway-Surfers-inspired elevated campus rail corridor in Alvernia maroon and gold
+ const sky=ctx.createLinearGradient(0,0,0,300);sky.addColorStop(0,'#6fa8c4');sky.addColorStop(.62,'#d8d4c5');sky.addColorStop(1,'#f1dfb8');ctx.fillStyle=sky;ctx.fillRect(0,0,W,H);
+ // distant campus skyline
+ poly([[0,190],[75,126],[150,176],[240,108],[320,164],[420,112],[520,169],[620,112],[730,170],[820,115],[960,180],[960,330],[0,330]],'#72556a');
+ // tightly packed collegiate buildings framing the tracks
+ const buildings=[[-75,30,250,315,'#68243d'],[125,66,190,255,'#8a3b51'],[665,42,205,280,'#5b2339'],[830,84,205,235,'#87394c']];
+ for(const [x,y,w,h,c] of buildings){
+   ctx.fillStyle='#271b2a';ctx.fillRect(x+12,y+18,w,h);
+   poly([[x-5,y+16],[x+w*.48,y-35],[x+w+8,y+16]],'#3e2638','#2b1b2b');
+   const wall=ctx.createLinearGradient(x,y,x+w,y+h);wall.addColorStop(0,c);wall.addColorStop(1,'#422235');ctx.fillStyle=wall;ctx.fillRect(x,y+15,w,h);
+   ctx.fillStyle='#e6b84e';ctx.fillRect(x+4,y+15,w-8,7);
+   for(let wx=x+17;wx<x+w-17;wx+=39){for(let wy=y+42;wy<y+h-20;wy+=48){ctx.fillStyle='#342536';ctx.fillRect(wx,wy,25,32);ctx.fillStyle='#b7d2d1';ctx.fillRect(wx+3,wy+3,19,25);ctx.fillStyle='#f0c45d';ctx.fillRect(wx+11,wy+3,2,25);ctx.fillStyle='#f0c45d';ctx.fillRect(wx,wy+29,25,3)}}
+   ctx.fillStyle='#3b202e';ctx.fillRect(x+w*.42,y+h-65,w*.18,80);ctx.fillStyle='#e5b84d';ctx.fillRect(x+w*.42,y+h-67,w*.18,5);
+ }
+ // overhead campus walkway / arch crossing above the tracks
+ poly([[250,112],[710,112],[760,143],[205,143]],'#4c263a','#2a1b2b');ctx.fillStyle='#d9ad50';ctx.fillRect(230,139,510,7);
+ for(let x=275;x<700;x+=75){ctx.fillStyle='#b8d0ce';ctx.fillRect(x,116,34,20);ctx.fillStyle='#4b2a3b';ctx.fillRect(x+14,116,4,20)}
+ // side sidewalks and deep rail trench
+ poly([[0,250],[W/2-75,horizon],[W/2-290,H],[-80,H]],'#927b72');
+ poly([[W/2+75,horizon],[W,250],[1040,H],[W/2+290,H]],'#927b72');
+ poly([[W/2-75,horizon],[W/2+75,horizon],[W+280,H],[-280,H]],'#4b343e');
+ // center train-roof running surface in warm maroon, with raised gold edges
+ poly([[W/2-52,horizon],[W/2+52,horizon],[W/2+220,H],[W/2-220,H]],'#76243e');
+ poly([[W/2-52,horizon],[W/2-43,horizon],[W/2-187,H],[W/2-220,H]],'#d6a64b');
+ poly([[W/2+43,horizon],[W/2+52,horizon],[W/2+220,H],[W/2+187,H]],'#d6a64b');
+ // roof panels and seams create the feeling of running on top of a train
+ for(let i=0;i<13;i++){let z=((i/13+elapsed*.012*speed)%1),y=horizon+z*(bottom-horizon),half=52+z*168;line(W/2-half,y,W/2+half,y,'#4d1d31',Math.max(1,1+z*3));line(W/2-half*.78,y+2,W/2+half*.78,y+2,'#a94a5e',Math.max(1,z*2))}
+ // parallel rails and sleepers on the neighboring tracks
+ for(const side of [-1,1]){
+   const outer=side<0?W/2-105:W/2+105,far=side<0?W/2-70:W/2+70;
+   for(let i=0;i<15;i++){let z=((i/15+elapsed*.015*speed)%1),y=horizon+z*(bottom-horizon),spread=12+z*105,cx=W/2+side*(75+z*190);line(cx-spread,y,cx+spread,y,'#302b31',Math.max(2,2+z*7))}
+   const rail1=W/2+side*72,rail2=W/2+side*112;
+   for(const rx of [rail1,rail2]){let bx=rx+(rx-W/2)*2.0;line(rx,horizon,bx,H,'#d6d1c5',5);line(rx+3,horizon,bx+3,H,'#665b5b',2)}
+ }
+ // neighboring trains: cream bodies with maroon panels and gold trim
+ function train(side){let topY=210,botY=520,near=side<0?250:710,far=side<0?405:555,wTop=34,wBot=145;poly([[near-wTop/2,topY],[near+wTop/2,topY],[near+wBot/2,botY],[near-wBot/2,botY]],'#f2e8d2','#4b293a');poly([[near-wTop/2,topY],[near-wTop/2+9,topY],[near-wBot/2+30,botY],[near-wBot/2,botY]],'#6b203a');poly([[near+wTop/2-8,topY],[near+wTop/2,topY],[near+wBot/2,botY],[near+wBot/2-25,botY]],'#c7b7a5');
+   poly([[near-wTop/2,topY+40],[near+wTop/2,topY+40],[near+wBot/2,botY-35],[near-wBot/2,botY-35]],'#6a203b');
+   for(let i=0;i<4;i++){let z=i/4,y=topY+55+z*205,ww=22+z*70;ctx.fillStyle='#a9d0d1';ctx.fillRect(near-ww/2,y,ww,Math.max(12,18+z*17));ctx.fillStyle='#e6b84d';ctx.fillRect(near-ww/2,y+Math.max(12,18+z*17),ww,4)}
+   ctx.fillStyle='#e6b84d';ctx.fillRect(near-wBot/2,botY-36,wBot,8);
+ }
+ train(-1);train(1);
+ // lamp posts, overhead wires and maroon/gold campus banners
+ for(let i=0;i<5;i++){let z=((i/5+elapsed*.003*speed)%1),sc=.22+z*.9,y=175+z*275,x=70-z*30;for(const side of [-1,1]){let lx=side<0?x:W-x;ctx.fillStyle='#332631';ctx.fillRect(lx-3*sc,y-82*sc,6*sc,90*sc);ctx.fillStyle='#edc65f';ctx.beginPath();ctx.arc(lx,y-82*sc,7*sc,0,Math.PI*2);ctx.fill();ctx.fillStyle='#6a203a';ctx.fillRect(lx-13*sc,y-48*sc,26*sc,27*sc);ctx.fillStyle='#f5d98e';ctx.font=`bold ${Math.max(5,10*sc)}px system-ui`;ctx.textAlign='center';ctx.fillText('W',lx,y-30*sc)}}
+ // overhead electric lines converge toward the vanishing point
+ for(let side of [-1,1]){line(W/2+side*42,horizon-32,W/2+side*310,H,'#3b3038',3);line(W/2+side*65,horizon-20,W/2+side*350,H,'#c7a75d',1)}
+ // small Alvernia wayfinding sign
+ ctx.fillStyle='#4a1d32';ctx.fillRect(22,245,154,54);ctx.fillStyle='#e8bd55';ctx.fillRect(27,250,144,44);ctx.fillStyle='#fff0d0';ctx.textAlign='center';ctx.font='bold 16px system-ui';ctx.fillText('ALVERNIA',99,269);ctx.font='bold 10px system-ui';ctx.fillText('GOLDEN WOLVES',99,284);
+}
+function drawWolf(){
+ const x=project(lane,1).x,ground=431-playerY,run=Math.sin(elapsed*.32)*7,scale=1.16;
+ // soft shadow and jump height
+ ctx.globalAlpha=Math.max(.12,.32-playerY/210);ctx.fillStyle='#1d2525';ctx.beginPath();ctx.ellipse(x,452,40-playerY*.08,10-playerY*.02,0,0,Math.PI*2);ctx.fill();ctx.globalAlpha=1;
+ ctx.save();ctx.translate(x,ground);ctx.scale(scale,scale);
+ // tail, fluffy tip
+ ctx.strokeStyle='#9b6227';ctx.lineWidth=12;ctx.lineCap='round';ctx.beginPath();ctx.moveTo(-22,25);ctx.quadraticCurveTo(-51,13,-43,-5);ctx.stroke();ctx.fillStyle='#f5d28a';ctx.beginPath();ctx.arc(-43,-6,7,0,Math.PI*2);ctx.fill();
+ // legs with animated stride
+ ctx.fillStyle='#8e592a';ctx.save();ctx.translate(-12,47);ctx.rotate(run*.018);ctx.fillRect(-7,0,13,27);ctx.fillStyle='#f7dca4';ctx.fillRect(-10,23,19,8);ctx.restore();ctx.fillStyle='#9b6227';ctx.save();ctx.translate(12,47);ctx.rotate(-run*.018);ctx.fillRect(-6,0,13,27);ctx.fillStyle='#f7dca4';ctx.fillRect(-9,23,19,8);ctx.restore();
+ // torso with dimensional fur shading
+ const fur=ctx.createLinearGradient(-28,10,28,54);fur.addColorStop(0,'#ffe08a');fur.addColorStop(.45,'#d99a35');fur.addColorStop(1,'#995d28');ctx.fillStyle=fur;ctx.beginPath();ctx.ellipse(0,33,29,25,0,0,Math.PI*2);ctx.fill();
+ // chest fur
+ ctx.fillStyle='#f7dfaa';ctx.beginPath();ctx.ellipse(18,36,12,17,-.2,0,Math.PI*2);ctx.fill();
+ // head and cheeks
+ const head=ctx.createLinearGradient(-22,-35,25,19);head.addColorStop(0,'#ffe08a');head.addColorStop(.55,'#d99a35');head.addColorStop(1,'#9a5e2b');ctx.fillStyle=head;ctx.beginPath();ctx.ellipse(1,-14,27,28,-.08,0,Math.PI*2);ctx.fill();
+ // pointed ears
+ poly([[-20,-28],[-27,-54],[-5,-39]],'#c8872e');poly([[9,-38],[26,-55],[25,-25]],'#c8872e');poly([[-20,-34],[-23,-48],[-11,-38]],'#f3b5a0');poly([[14,-39],[23,-49],[20,-32]],'#f3b5a0');
+ // muzzle, nose and eyes
+ ctx.fillStyle='#f7e5c4';ctx.beginPath();ctx.ellipse(18,-5,17,12,-.1,0,Math.PI*2);ctx.fill();ctx.fillStyle='#38242a';ctx.beginPath();ctx.ellipse(31,-8,6,4,0,0,Math.PI*2);ctx.fill();ctx.fillStyle='#241a20';ctx.beginPath();ctx.arc(8,-21,3.2,0,Math.PI*2);ctx.arc(25,-20,3.2,0,Math.PI*2);ctx.fill();ctx.fillStyle='#fff';ctx.beginPath();ctx.arc(9,-22,1,0,Math.PI*2);ctx.arc(26,-21,1,0,Math.PI*2);ctx.fill();
+ // maroon varsity hoodie, gold trim and W emblem
+ ctx.fillStyle='#651b32';ctx.beginPath();ctx.roundRect(-20,20,40,30,7);ctx.fill();ctx.fillStyle='#f3c34e';ctx.fillRect(-20,20,40,4);ctx.fillRect(-2,24,4,24);ctx.fillStyle='#fff0ce';ctx.font='bold 17px Georgia';ctx.textAlign='center';ctx.fillText('W',-1,43);ctx.fillStyle='#8b3a51';ctx.fillRect(-25,28,7,17);ctx.fillRect(18,28,7,17);
+ // hoodie hood behind head
+ ctx.strokeStyle='#651b32';ctx.lineWidth=5;ctx.beginPath();ctx.arc(0,-13,27,3.7,5.8);ctx.stroke();
+ ctx.restore();
+}
+function drawObstacle(o){
+ const p=project(o.lane,o.z),x=p.x,y=p.y,s=p.scale;
+ ctx.fillStyle='#211a2055';ctx.beginPath();ctx.ellipse(x,y+5*s,32*s,9*s,0,0,Math.PI*2);ctx.fill();
+ if(o.type==='cone'){
+   const g=ctx.createLinearGradient(x-15*s,y,x+15*s,y);g.addColorStop(0,'#b84727');g.addColorStop(.5,'#ff9b43');g.addColorStop(1,'#a53b25');ctx.fillStyle=g;poly([[x-17*s,y],[x+17*s,y],[x+8*s,y-43*s],[x-8*s,y-43*s]],g,'#813b2a');ctx.fillStyle='#fff0d4';ctx.fillRect(x-10*s,y-23*s,20*s,6*s);ctx.fillStyle='#f6c34c';ctx.fillRect(x-21*s,y-3*s,42*s,6*s);
+ }else if(o.type==='barrier'){
+   ctx.fillStyle='#54283d';ctx.fillRect(x-31*s,y-42*s,62*s,40*s);ctx.fillStyle='#f2c34b';ctx.fillRect(x-35*s,y-46*s,70*s,9*s);ctx.fillStyle='#e8b54a';ctx.fillRect(x-25*s,y-2*s,8*s,17*s);ctx.fillRect(x+17*s,y-2*s,8*s,17*s);ctx.fillStyle='#fff0c8';ctx.font=`bold ${Math.max(8,12*s)}px system-ui`;ctx.textAlign='center';ctx.fillText('JUMP',x,y-17*s);
+ }else{
+   const wood=ctx.createLinearGradient(x-34*s,y-36*s,x+34*s,y);wood.addColorStop(0,'#d6a05b');wood.addColorStop(.5,'#89532f');wood.addColorStop(1,'#593a2c');ctx.fillStyle=wood;ctx.fillRect(x-34*s,y-31*s,68*s,12*s);ctx.fillRect(x-28*s,y-19*s,8*s,23*s);ctx.fillRect(x+20*s,y-19*s,8*s,23*s);ctx.fillStyle='#e5b977';ctx.fillRect(x-37*s,y-39*s,74*s,10*s);ctx.fillStyle='#633e32';ctx.fillRect(x-20*s,y-28*s,40*s,3*s);
+ }
+}
+function drawToken(o){const p=project(o.lane,o.z),x=p.x,y=p.y-28*p.scale,s=p.scale;ctx.fillStyle='#f4c23e';ctx.beginPath();ctx.ellipse(x,y,11*s,15*s,0,0,Math.PI*2);ctx.fill();ctx.strokeStyle='#fff3a5';ctx.lineWidth=3*s;ctx.stroke();ctx.fillStyle='#7a3a22';ctx.font=`bold ${Math.max(7,12*s)}px monospace`;ctx.textAlign='center';ctx.fillText('A',x,y+4*s)}
+function drawBoost(o){const p=project(o.lane,o.z),x=p.x,y=p.y-27*p.scale,s=p.scale;ctx.fillStyle='#ffe45e';ctx.beginPath();ctx.moveTo(x+3*s,y-17*s);ctx.lineTo(x-13*s,y+3*s);ctx.lineTo(x-2*s,y+3*s);ctx.lineTo(x-8*s,y+19*s);ctx.lineTo(x+14*s,y-7*s);ctx.lineTo(x+3*s,y-7*s);ctx.closePath();ctx.fill();ctx.strokeStyle='#fff7bd';ctx.lineWidth=2*s;ctx.stroke()}
+function hud(){$('score').textContent=Math.floor(score);$('tokens').textContent=tokens}
+function spawnItem(){let r=Math.random(),l=Math.floor(Math.random()*3);if(r<.52)items.push({kind:'obstacle',type:['cone','bench','barrier'][Math.floor(Math.random()*3)],lane:l,z:0,hit:false});else if(r<.9)items.push({kind:'token',lane:l,z:0,hit:false});else items.push({kind:'boost',lane:l,z:0,hit:false})}
+function reset(){score=0;tokens=0;lane=1;playerY=0;jumpV=0;sliding=0;boost=0;boostCharge=0;speed=6;spawn=0;items=[];elapsed=0;hud()}
+function start(){reset();running=true;$('overlay').style.display='none';last=performance.now();requestAnimationFrame(loop)}
+function end(){running=false;best=Math.max(best,Math.floor(score));localStorage.setItem('gwrBest3D',best);$('best').textContent=best;$('headline').textContent='NICE RUN, WOLFE!';$('message').textContent=`You scored ${Math.floor(score)} points and collected ${tokens} tokens. Jump over obstacles and try again!`;$('start').textContent='RUN AGAIN';$('overlay').style.display='grid'}
+function move(a){if(!running)return;if(a==='left')lane=Math.max(0,lane-1);if(a==='right')lane=Math.min(2,lane+1);if(a==='jump'&&playerY===0&&sliding<=0)jumpV=15;if(a==='slide'&&playerY===0)sliding=34;if(a==='boost'&&boostCharge>=5){boost=150;boostCharge=0}}
+window.addEventListener('keydown',e=>{if(['ArrowLeft','ArrowRight','ArrowUp','ArrowDown',' ','Spacebar'].includes(e.key))e.preventDefault();if(e.key==='ArrowLeft')move('left');if(e.key==='ArrowRight')move('right');if(e.key==='ArrowUp'||e.code==='Space')move('jump');if(e.key==='ArrowDown')move('slide');if(e.key.toLowerCase()==='x')move('boost');if(e.key==='Enter'&&!running)start()});
+document.querySelectorAll('[data-action]').forEach(b=>b.addEventListener('pointerdown',e=>{e.preventDefault();move(b.dataset.action)}));$('start').addEventListener('click',start);
+function loop(now){if(!running)return;let dt=Math.min(2,(now-last)/16.67||1);last=now;elapsed+=dt;speed=Math.min(13,6+score/1400);let actual=speed+(boost>0?3:0);score+=actual*.13*dt;if(boost>0)boost-=dt;if(sliding>0)sliding-=dt;
+ if(jumpV){playerY+=jumpV*dt;jumpV-=.72*dt;if(playerY<0){playerY=0;jumpV=0}}
+ spawn-=dt;if(spawn<=0){spawnItem();spawn=Math.max(28,66-score/170)*(.8+Math.random()*.4)}
+ for(let o of items){o.z+=actual*dt*.00155;
+   if(o.z>.82&&!o.hit&&o.lane===lane){
+    if(o.kind==='token'&&o.z<.99){o.hit=true;tokens++;score+=25;boostCharge=Math.min(5,boostCharge+1)}
+    else if(o.kind==='boost'&&o.z<.99){o.hit=true;boost=150;score+=50}
+    else if(o.kind==='obstacle'&&o.z>.91){let cleared=playerY>48||sliding>0;if(!cleared){end();return}else{o.hit=true;score+=10}}
+   }
+ }
+ items=items.filter(o=>o.z<1.08&&!o.hit);hud();
+ background();
+ // far objects first, near objects last
+ items.slice().sort((a,b)=>a.z-b.z).forEach(o=>{if(o.kind==='obstacle')drawObstacle(o);else if(o.kind==='token')drawToken(o);else drawBoost(o)});
+ drawWolf();
+ // boost meter and status
+ ctx.fillStyle='#35232b';ctx.fillRect(22,22,180,15);ctx.fillStyle='#f4c23e';ctx.fillRect(25,25,174*boostCharge/5,9);ctx.fillStyle='#fff0c8';ctx.font='bold 12px monospace';ctx.textAlign='left';ctx.fillText('BOOST CHARGE',25,17);
+ if(boost>0){ctx.fillStyle='#ffe45e';ctx.fillRect(0,0,W,6);ctx.fillStyle='#321522';ctx.font='bold 15px monospace';ctx.textAlign='right';ctx.fillText('SPEED BOOST!',W-22,25)}
+ ctx.fillStyle='#fff0c8';ctx.font='bold 15px monospace';ctx.textAlign='right';ctx.fillText('CAMPUS DASH',W-22,48);
+ // compact runner-game HUD inspired by the reference screenshot
+ ctx.fillStyle='#321a2b';ctx.fillRect(0,0,W,58);ctx.fillStyle='#f0c34f';ctx.fillRect(0,55,W,3);ctx.fillStyle='#fff1d2';ctx.beginPath();ctx.roundRect(18,10,48,38,8);ctx.fill();ctx.fillStyle='#652039';ctx.font='bold 25px system-ui';ctx.textAlign='center';ctx.fillText('Ⅱ',42,38);ctx.fillStyle='#f2c34e';ctx.font='bold 21px system-ui';ctx.textAlign='right';ctx.fillText('★ '+String(Math.floor(score)).padStart(5,'0'),W-22,35);ctx.fillStyle='#fff1d2';ctx.font='bold 15px system-ui';ctx.textAlign='right';ctx.fillText('◉ '+tokens,W-22,52);
+ requestAnimationFrame(loop)}
+background();drawWolf();ctx.fillStyle='#fff0c8';ctx.font='bold 19px monospace';ctx.textAlign='center';ctx.fillText('JUMP OVER OBSTACLES • COLLECT TOKENS',480,510);
+})();
+</script></body></html>
